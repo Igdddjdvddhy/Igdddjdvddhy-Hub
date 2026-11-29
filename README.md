@@ -1,2 +1,0 @@
-# Igdddjdvddhy-Hub
-script cool
