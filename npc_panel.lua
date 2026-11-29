@@ -20,6 +20,8 @@ local DoubleClickEnabled = false
 local NetworkClaimLoopEnabled = false
 local FollowLoopEnabled = false
 local ControllingNPC = false
+local KillAllInProgress = false
+local FollowToken = 0
 
 -- Tracking connections & original character state
 local Connections = {}
@@ -36,6 +38,149 @@ if GuiParent:FindFirstChild("IgdddjdvddhyHub_NPCPanel") then
 end
 
 --------------------------------------------------------------------------------
+-- HELPER FUNCTIONS
+--------------------------------------------------------------------------------
+local function SafeDisconnect(conn)
+    if conn then
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    return nil
+end
+
+local function ClaimOwnershipOnModel(model)
+    if not model or not model.Parent then return end
+    pcall(function()
+        if typeof(sethiddenproperty) == "function" then
+            sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+            sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
+        end
+        if typeof(setsimulationradius) == "function" then
+            setsimulationradius(math.huge, math.huge)
+        end
+        for _, part in ipairs(model:GetDescendants()) do
+            if part:IsA("BasePart") and not part.Anchored then
+                if typeof(sethiddenproperty) == "function" then
+                    pcall(sethiddenproperty, part, "NetworkOwnershipRule", Enum.NetworkOwnership.Manual)
+                end
+            end
+        end
+    end)
+end
+
+local function StopControlMode(controlBtn)
+    ControllingNPC = false
+    Connections.ControlLoop = SafeDisconnect(Connections.ControlLoop)
+    Connections.JumpInput = SafeDisconnect(Connections.JumpInput)
+
+    pcall(function()
+        if OriginalCharacter and OriginalCharacter.Parent then
+            local origHum = OriginalCharacter:FindFirstChildOfClass("Humanoid")
+            local origRoot = OriginalCharacter:FindFirstChild("HumanoidRootPart")
+            if origRoot then
+                origRoot.Anchored = false
+            end
+            if origHum then
+                origHum.WalkSpeed = 16
+                origHum.JumpPower = 50
+                if Workspace.CurrentCamera then
+                    Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+                    Workspace.CurrentCamera.CameraSubject = origHum
+                end
+            end
+            LocalPlayer.Character = OriginalCharacter
+        else
+            local myChar = LocalPlayer.Character
+            local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
+            local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+            if myRoot then myRoot.Anchored = false end
+            if myHum and Workspace.CurrentCamera then
+                myHum.WalkSpeed = 16
+                myHum.JumpPower = 50
+                Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+                Workspace.CurrentCamera.CameraSubject = myHum
+            end
+        end
+    end)
+
+    OriginalCharacter = nil
+    if controlBtn then
+        controlBtn.Text = "control that npc"
+        controlBtn.BackgroundColor3 = Color3.fromRGB(45, 85, 145)
+    end
+end
+
+local function ShowBottomRightToast(titleText, bodyText)
+    local ToastGui = Instance.new("ScreenGui")
+    ToastGui.Name = "IgdddjdvddhyHub_ExecuteToast"
+    ToastGui.ResetOnSpawn = false
+    ToastGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ToastGui.Parent = GuiParent
+
+    local ToastFrame = Instance.new("Frame")
+    ToastFrame.Size = UDim2.new(0, 270, 0, 74)
+    ToastFrame.Position = UDim2.new(1, 290, 1, -92)
+    ToastFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 30)
+    ToastFrame.BorderSizePixel = 0
+    ToastFrame.Parent = ToastGui
+
+    local ToastCorner = Instance.new("UICorner")
+    ToastCorner.CornerRadius = UDim.new(0, 10)
+    ToastCorner.Parent = ToastFrame
+
+    local ToastStroke = Instance.new("UIStroke")
+    ToastStroke.Color = Color3.fromRGB(65, 165, 255)
+    ToastStroke.Thickness = 1.6
+    ToastStroke.Parent = ToastFrame
+
+    local ToastTitle = Instance.new("TextLabel")
+    ToastTitle.Size = UDim2.new(1, -18, 0, 24)
+    ToastTitle.Position = UDim2.new(0, 10, 0, 8)
+    ToastTitle.BackgroundTransparency = 1
+    ToastTitle.Text = titleText
+    ToastTitle.TextColor3 = Color3.fromRGB(110, 225, 155)
+    ToastTitle.Font = Enum.Font.FredokaOne
+    ToastTitle.TextSize = 15
+    ToastTitle.TextXAlignment = Enum.TextXAlignment.Left
+    ToastTitle.Parent = ToastFrame
+
+    local ToastBody = Instance.new("TextLabel")
+    ToastBody.Size = UDim2.new(1, -18, 0, 32)
+    ToastBody.Position = UDim2.new(0, 10, 0, 32)
+    ToastBody.BackgroundTransparency = 1
+    ToastBody.Text = bodyText
+    ToastBody.TextColor3 = Color3.fromRGB(230, 236, 248)
+    ToastBody.Font = Enum.Font.GothamMedium
+    ToastBody.TextSize = 12
+    ToastBody.TextWrapped = true
+    ToastBody.TextXAlignment = Enum.TextXAlignment.Left
+    ToastBody.TextYAlignment = Enum.TextYAlignment.Top
+    ToastBody.Parent = ToastFrame
+
+    TweenService:Create(
+        ToastFrame,
+        TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+        { Position = UDim2.new(1, -284, 1, -92) }
+    ):Play()
+
+    task.delay(4.5, function()
+        if ToastFrame and ToastFrame.Parent then
+            local outTween = TweenService:Create(
+                ToastFrame,
+                TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { Position = UDim2.new(1, 290, 1, -92) }
+            )
+            outTween:Play()
+            outTween.Completed:Wait()
+        end
+        if ToastGui and ToastGui.Parent then
+            ToastGui:Destroy()
+        end
+    end)
+end
+
+--------------------------------------------------------------------------------
 -- UI CONSTRUCTION & STYLING
 --------------------------------------------------------------------------------
 local ScreenGui = Instance.new("ScreenGui")
@@ -43,6 +188,18 @@ ScreenGui.Name = "IgdddjdvddhyHub_NPCPanel"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = GuiParent
+
+-- White Flash Overlay for KILL ALL NPCS. BOOM
+local WhiteFlashOverlay = Instance.new("Frame")
+WhiteFlashOverlay.Name = "WhiteFlashOverlay"
+WhiteFlashOverlay.Size = UDim2.fromScale(1, 1)
+WhiteFlashOverlay.Position = UDim2.fromScale(0, 0)
+WhiteFlashOverlay.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+WhiteFlashOverlay.BackgroundTransparency = 1
+WhiteFlashOverlay.BorderSizePixel = 0
+WhiteFlashOverlay.Visible = false
+WhiteFlashOverlay.ZIndex = 100
+WhiteFlashOverlay.Parent = ScreenGui
 
 -- Main Window Frame
 local MainFrame = Instance.new("Frame")
@@ -111,18 +268,18 @@ local BadgeCorner = Instance.new("UICorner")
 BadgeCorner.CornerRadius = UDim.new(0, 6)
 BadgeCorner.Parent = TargetBadge
 
--- Main Content Container (Left = Toggles, Right = Actions)
+-- Main Content Container (Left = Tabs + Toggles, Right = Active Tab Content)
 local ContentContainer = Instance.new("Frame")
 ContentContainer.Name = "ContentContainer"
-ContentContainer.Size = UDim2.new(1, -24, 1, -54)
+ContentContainer.Size = UDim2.new(1, -24, 1, -74)
 ContentContainer.Position = UDim2.new(0, 12, 0, 48)
 ContentContainer.BackgroundTransparency = 1
 ContentContainer.Parent = MainFrame
 
--- Left Column (Switchers)
+-- Left Column (Tabs + Switchers)
 local LeftColumn = Instance.new("Frame")
 LeftColumn.Name = "LeftColumn"
-LeftColumn.Size = UDim2.new(0.48, -6, 1, 0)
+LeftColumn.Size = UDim2.new(0.42, -6, 1, 0)
 LeftColumn.BackgroundColor3 = Color3.fromRGB(23, 26, 34)
 LeftColumn.BorderSizePixel = 0
 LeftColumn.Parent = ContentContainer
@@ -132,26 +289,48 @@ LeftCorner.CornerRadius = UDim.new(0, 8)
 LeftCorner.Parent = LeftColumn
 
 local LeftLayout = Instance.new("UIListLayout")
-LeftLayout.Padding = UDim.new(0, 10)
+LeftLayout.Padding = UDim.new(0, 7)
 LeftLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 LeftLayout.Parent = LeftColumn
 
 local LeftPadding = Instance.new("UIPadding")
-LeftPadding.PaddingTop = UDim.new(0, 12)
-LeftPadding.PaddingLeft = UDim.new(0, 10)
-LeftPadding.PaddingRight = UDim.new(0, 10)
+LeftPadding.PaddingTop = UDim.new(0, 8)
+LeftPadding.PaddingLeft = UDim.new(0, 8)
+LeftPadding.PaddingRight = UDim.new(0, 8)
 LeftPadding.Parent = LeftColumn
 
--- Right Column (Action Buttons)
+local function MakeLeftTabButton(text)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, 0, 0, 26)
+    btn.BackgroundColor3 = Color3.fromRGB(35, 40, 52)
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(205, 212, 226)
+    btn.Font = Enum.Font.GothamSemibold
+    btn.TextSize = 11
+    btn.AutoButtonColor = false
+    btn.Parent = LeftColumn
+
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 6)
+    c.Parent = btn
+
+    return btn
+end
+
+local NpcPanelsTabBtn = MakeLeftTabButton("NPC panels")
+local UpdateLogsTabBtn = MakeLeftTabButton("Update logs")
+local AllScriptsTabBtn = MakeLeftTabButton("Our ALL Scripts")
+
+-- Right Column (NPC Panels Action Buttons)
 local RightColumn = Instance.new("ScrollingFrame")
 RightColumn.Name = "RightColumn"
-RightColumn.Size = UDim2.new(0.52, -6, 1, 0)
-RightColumn.Position = UDim2.new(0.48, 6, 0, 0)
+RightColumn.Size = UDim2.new(0.58, -6, 1, 0)
+RightColumn.Position = UDim2.new(0.42, 6, 0, 0)
 RightColumn.BackgroundColor3 = Color3.fromRGB(23, 26, 34)
 RightColumn.BorderSizePixel = 0
 RightColumn.ScrollBarThickness = 3
 RightColumn.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 120)
-RightColumn.CanvasSize = UDim2.new(0, 0, 0, 320)
+RightColumn.CanvasSize = UDim2.new(0, 0, 0, 380)
 RightColumn.Parent = ContentContainer
 
 local RightCorner = Instance.new("UICorner")
@@ -169,6 +348,227 @@ RightPadding.PaddingBottom = UDim.new(0, 12)
 RightPadding.PaddingLeft = UDim.new(0, 10)
 RightPadding.PaddingRight = UDim.new(0, 10)
 RightPadding.Parent = RightColumn
+
+-- Right Column (Update Logs Tab)
+local UpdateLogsFrame = Instance.new("ScrollingFrame")
+UpdateLogsFrame.Name = "UpdateLogsFrame"
+UpdateLogsFrame.Size = UDim2.new(0.58, -6, 1, 0)
+UpdateLogsFrame.Position = UDim2.new(0.42, 6, 0, 0)
+UpdateLogsFrame.BackgroundColor3 = Color3.fromRGB(23, 26, 34)
+UpdateLogsFrame.BorderSizePixel = 0
+UpdateLogsFrame.ScrollBarThickness = 3
+UpdateLogsFrame.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 120)
+UpdateLogsFrame.CanvasSize = UDim2.new(0, 0, 0, 300)
+UpdateLogsFrame.Visible = false
+UpdateLogsFrame.Parent = ContentContainer
+
+local LogsFrameCorner = Instance.new("UICorner")
+LogsFrameCorner.CornerRadius = UDim.new(0, 8)
+LogsFrameCorner.Parent = UpdateLogsFrame
+
+local UpdateLogsLabel = Instance.new("TextLabel")
+UpdateLogsLabel.Size = UDim2.new(1, -20, 1, -20)
+UpdateLogsLabel.Position = UDim2.new(0, 10, 0, 10)
+UpdateLogsLabel.BackgroundTransparency = 1
+UpdateLogsLabel.TextColor3 = Color3.fromRGB(225, 230, 240)
+UpdateLogsLabel.Font = Enum.Font.Gotham
+UpdateLogsLabel.TextSize = 13
+UpdateLogsLabel.TextWrapped = true
+UpdateLogsLabel.TextXAlignment = Enum.TextXAlignment.Left
+UpdateLogsLabel.TextYAlignment = Enum.TextYAlignment.Top
+UpdateLogsLabel.RichText = true
+UpdateLogsLabel.Text = [[<b><font color="#65A5FF" size="15">V1.0</font></b>
+Description: released
+
+<b><font color="#65A5FF" size="15">V1.1.1</font></b>
+Description: Added NPC panels, Update logs, and Our ALL Scripts tabs, added KILL ALL NPCS. sky-circle boom sequence, improved follow/control loop safety and camera/character recovery, and added the 5-second switching footer across all tabs.]]
+UpdateLogsLabel.Parent = UpdateLogsFrame
+
+-- Right Column (Our ALL Scripts Tab)
+local AllScriptsFrame = Instance.new("Frame")
+AllScriptsFrame.Name = "AllScriptsFrame"
+AllScriptsFrame.Size = UDim2.new(0.58, -6, 1, 0)
+AllScriptsFrame.Position = UDim2.new(0.42, 6, 0, 0)
+AllScriptsFrame.BackgroundColor3 = Color3.fromRGB(23, 26, 34)
+AllScriptsFrame.BorderSizePixel = 0
+AllScriptsFrame.Visible = false
+AllScriptsFrame.Parent = ContentContainer
+
+local AllScriptsCorner = Instance.new("UICorner")
+AllScriptsCorner.CornerRadius = UDim.new(0, 8)
+AllScriptsCorner.Parent = AllScriptsFrame
+
+local AllScriptsPad = Instance.new("UIPadding")
+AllScriptsPad.PaddingTop = UDim.new(0, 12)
+AllScriptsPad.PaddingBottom = UDim.new(0, 12)
+AllScriptsPad.PaddingLeft = UDim.new(0, 10)
+AllScriptsPad.PaddingRight = UDim.new(0, 10)
+AllScriptsPad.Parent = AllScriptsFrame
+
+local ScriptLaunchBtn = Instance.new("TextButton")
+ScriptLaunchBtn.Size = UDim2.new(1, 0, 0, 44)
+ScriptLaunchBtn.Position = UDim2.new(0, 0, 0, 0)
+ScriptLaunchBtn.BackgroundColor3 = Color3.fromRGB(35, 42, 56)
+ScriptLaunchBtn.Text = "Script: Igdddjdvddhy Hub — SUPPORTED GAMES — ALL"
+ScriptLaunchBtn.TextColor3 = Color3.fromRGB(245, 248, 255)
+ScriptLaunchBtn.Font = Enum.Font.GothamSemibold
+ScriptLaunchBtn.TextSize = 12
+ScriptLaunchBtn.TextWrapped = true
+ScriptLaunchBtn.Parent = AllScriptsFrame
+
+local ScriptBtnCorner = Instance.new("UICorner")
+ScriptBtnCorner.CornerRadius = UDim.new(0, 7)
+ScriptBtnCorner.Parent = ScriptLaunchBtn
+
+local ScriptBtnStroke = Instance.new("UIStroke")
+ScriptBtnStroke.Color = Color3.fromRGB(80, 90, 110)
+ScriptBtnStroke.Thickness = 1
+ScriptBtnStroke.Transparency = 0.5
+ScriptBtnStroke.Parent = ScriptLaunchBtn
+
+local ConfirmBox = Instance.new("Frame")
+ConfirmBox.Name = "ConfirmBox"
+ConfirmBox.Size = UDim2.new(1, 0, 0, 146)
+ConfirmBox.Position = UDim2.new(0, 0, 0, 56)
+ConfirmBox.BackgroundColor3 = Color3.fromRGB(29, 33, 43)
+ConfirmBox.BorderSizePixel = 0
+ConfirmBox.Visible = false
+ConfirmBox.Parent = AllScriptsFrame
+
+local ConfirmCorner = Instance.new("UICorner")
+ConfirmCorner.CornerRadius = UDim.new(0, 8)
+ConfirmCorner.Parent = ConfirmBox
+
+local ConfirmStroke = Instance.new("UIStroke")
+ConfirmStroke.Color = Color3.fromRGB(115, 120, 130)
+ConfirmStroke.Thickness = 1.2
+ConfirmStroke.Transparency = 0.3
+ConfirmStroke.Parent = ConfirmBox
+
+local ConfirmLabel = Instance.new("TextLabel")
+ConfirmLabel.Size = UDim2.new(1, -16, 0, 76)
+ConfirmLabel.Position = UDim2.new(0, 8, 0, 8)
+ConfirmLabel.BackgroundTransparency = 1
+ConfirmLabel.Text = "Are you sure to execute this script?\nNPC panel Will disappear if you want to execute."
+ConfirmLabel.TextColor3 = Color3.fromRGB(240, 244, 255)
+ConfirmLabel.Font = Enum.Font.GothamSemibold
+ConfirmLabel.TextSize = 12
+ConfirmLabel.TextWrapped = true
+ConfirmLabel.Parent = ConfirmBox
+
+local YesBtn = Instance.new("TextButton")
+YesBtn.Size = UDim2.new(0.48, -4, 0, 34)
+YesBtn.Position = UDim2.new(0, 10, 1, -46)
+YesBtn.BackgroundColor3 = Color3.fromRGB(45, 135, 85)
+YesBtn.Text = "Yes"
+YesBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+YesBtn.Font = Enum.Font.FredokaOne
+YesBtn.TextSize = 14
+YesBtn.Parent = ConfirmBox
+
+local YesCorner = Instance.new("UICorner")
+YesCorner.CornerRadius = UDim.new(0, 6)
+YesCorner.Parent = YesBtn
+
+local NoBtn = Instance.new("TextButton")
+NoBtn.Size = UDim2.new(0.48, -4, 0, 34)
+NoBtn.Position = UDim2.new(0.52, 0, 1, -46)
+NoBtn.BackgroundColor3 = Color3.fromRGB(165, 50, 58)
+NoBtn.Text = "No"
+NoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+NoBtn.Font = Enum.Font.FredokaOne
+NoBtn.TextSize = 14
+NoBtn.Parent = ConfirmBox
+
+local NoCorner = Instance.new("UICorner")
+NoCorner.CornerRadius = UDim.new(0, 6)
+NoCorner.Parent = NoBtn
+
+local ExecutingHubHandoff = false
+
+ScriptLaunchBtn.MouseButton1Click:Connect(function()
+    if ExecutingHubHandoff then return end
+    ConfirmLabel.Text = "Are you sure to execute this script?\nNPC panel Will disappear if you want to execute."
+    YesBtn.Visible = true
+    NoBtn.Visible = true
+    ConfirmBox.Visible = true
+end)
+
+NoBtn.MouseButton1Click:Connect(function()
+    if ExecutingHubHandoff then return end
+    ConfirmBox.Visible = false
+end)
+
+YesBtn.MouseButton1Click:Connect(function()
+    if ExecutingHubHandoff then return end
+    ExecutingHubHandoff = true
+    ConfirmLabel.Text = "thanks"
+    YesBtn.Visible = false
+    NoBtn.Visible = false
+
+    task.spawn(function()
+        task.wait(0.5)
+        if ScreenGui and ScreenGui.Parent then
+            ScreenGui:Destroy()
+        end
+
+        task.wait(2)
+        pcall(function()
+            loadstring(game:HttpGet("https://raw.githubusercontent.com/Igdddjdvddhy/Igdddjdvddhy-Hub/refs/heads/main/hub.lua"))()
+        end)
+
+        task.wait(3)
+        ShowBottomRightToast("Executed Successfully!", "Script is executed and is ready to go.")
+    end)
+end)
+
+local function SwitchLeftTab(tabKey)
+    RightColumn.Visible = (tabKey == "NPC")
+    UpdateLogsFrame.Visible = (tabKey == "LOGS")
+    AllScriptsFrame.Visible = (tabKey == "SCRIPTS")
+
+    local tabs = {
+        { btn = NpcPanelsTabBtn, active = (tabKey == "NPC") },
+        { btn = UpdateLogsTabBtn, active = (tabKey == "LOGS") },
+        { btn = AllScriptsTabBtn, active = (tabKey == "SCRIPTS") },
+    }
+
+    for _, item in ipairs(tabs) do
+        item.btn.BackgroundColor3 = item.active and Color3.fromRGB(65, 165, 255) or Color3.fromRGB(35, 40, 52)
+        item.btn.TextColor3 = item.active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(205, 212, 226)
+    end
+end
+
+NpcPanelsTabBtn.MouseButton1Click:Connect(function()
+    SwitchLeftTab("NPC")
+end)
+
+UpdateLogsTabBtn.MouseButton1Click:Connect(function()
+    SwitchLeftTab("LOGS")
+end)
+
+AllScriptsTabBtn.MouseButton1Click:Connect(function()
+    SwitchLeftTab("SCRIPTS")
+end)
+
+-- Bottom Footer Across All Tabs (Switches after 5 seconds)
+local FooterLabel = Instance.new("TextLabel")
+FooterLabel.Name = "FooterLabel"
+FooterLabel.Size = UDim2.new(1, -24, 0, 20)
+FooterLabel.Position = UDim2.new(0, 12, 1, -23)
+FooterLabel.BackgroundTransparency = 1
+FooterLabel.Text = "you can get the script in GitHub or discord or in the scriptblox!"
+FooterLabel.TextColor3 = Color3.fromRGB(165, 176, 196)
+FooterLabel.Font = Enum.Font.GothamMedium
+FooterLabel.TextSize = 11
+FooterLabel.TextTruncate = Enum.TextTruncate.AtEnd
+FooterLabel.Parent = MainFrame
+
+task.delay(5, function()
+    if FooterLabel and FooterLabel.Parent then
+        FooterLabel.Text = "Check ALL OF OUR scripts in GitHub! But.. there’s only one script so…"
+    end
+end)
 
 --------------------------------------------------------------------------------
 -- WIKI OVERLAY PANEL (butcher simulator ^q^)
@@ -261,7 +661,7 @@ WikiText.Parent = WikiScroll
 --------------------------------------------------------------------------------
 local function CreateSwitcher(parent, labelText, callback)
     local Container = Instance.new("Frame")
-    Container.Size = UDim2.new(1, 0, 0, 68)
+    Container.Size = UDim2.new(1, 0, 0, 54)
     Container.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
     Container.BorderSizePixel = 0
     Container.Parent = parent
@@ -271,20 +671,20 @@ local function CreateSwitcher(parent, labelText, callback)
     Corner.Parent = Container
 
     local Label = Instance.new("TextLabel")
-    Label.Size = UDim2.new(1, -68, 1, -12)
-    Label.Position = UDim2.new(0, 10, 0, 6)
+    Label.Size = UDim2.new(1, -60, 1, -8)
+    Label.Position = UDim2.new(0, 8, 0, 4)
     Label.BackgroundTransparency = 1
     Label.Text = labelText
     Label.TextColor3 = Color3.fromRGB(220, 225, 235)
     Label.Font = Enum.Font.GothamMedium
-    Label.TextSize = 12
+    Label.TextSize = 11
     Label.TextWrapped = true
     Label.TextXAlignment = Enum.TextXAlignment.Left
     Label.Parent = Container
 
     local SwitchBg = Instance.new("TextButton")
-    SwitchBg.Size = UDim2.new(0, 44, 0, 22)
-    SwitchBg.Position = UDim2.new(1, -54, 0.5, -11)
+    SwitchBg.Size = UDim2.new(0, 42, 0, 20)
+    SwitchBg.Position = UDim2.new(1, -48, 0.5, -10)
     SwitchBg.BackgroundColor3 = Color3.fromRGB(55, 60, 72)
     SwitchBg.Text = ""
     SwitchBg.AutoButtonColor = false
@@ -295,8 +695,8 @@ local function CreateSwitcher(parent, labelText, callback)
     SwitchCorner.Parent = SwitchBg
 
     local Knob = Instance.new("Frame")
-    Knob.Size = UDim2.new(0, 16, 0, 16)
-    Knob.Position = UDim2.new(0, 3, 0.5, -8)
+    Knob.Size = UDim2.new(0, 14, 0, 14)
+    Knob.Position = UDim2.new(0, 3, 0.5, -7)
     Knob.BackgroundColor3 = Color3.fromRGB(200, 205, 215)
     Knob.BorderSizePixel = 0
     Knob.Parent = SwitchBg
@@ -309,7 +709,7 @@ local function CreateSwitcher(parent, labelText, callback)
     SwitchBg.MouseButton1Click:Connect(function()
         isOn = not isOn
         local targetBg = isOn and Color3.fromRGB(65, 165, 255) or Color3.fromRGB(55, 60, 72)
-        local targetPos = isOn and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
+        local targetPos = isOn and UDim2.new(1, -17, 0.5, -7) or UDim2.new(0, 3, 0.5, -7)
         local targetKnob = isOn and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(200, 205, 215)
 
         TweenService:Create(SwitchBg, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {BackgroundColor3 = targetBg}):Play()
@@ -416,15 +816,41 @@ TweenService:Create(OuterStroke, TweenInfo.new(0.4), {Transparency = 0.25}):Play
 local function IsValidNPC(model)
     if not model or not model:IsA("Model") then return false end
     if Players:GetPlayerFromCharacter(model) then return false end
-    if model == LocalPlayer.Character then return false end
+    if model == LocalPlayer.Character or model == OriginalCharacter then return false end
     local hum = model:FindFirstChildOfClass("Humanoid")
     local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
     return (hum ~= nil and hum.Health > 0 and root ~= nil)
 end
 
+local function FindAllValidNPCs()
+    local list = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Model") and IsValidNPC(obj) then
+            table.insert(list, obj)
+        end
+    end
+    return list
+end
+
+local function KillSingleNPC(npcModel)
+    if not npcModel or not npcModel.Parent then return end
+    ClaimOwnershipOnModel(npcModel)
+    pcall(function()
+        local hum = npcModel:FindFirstChildOfClass("Humanoid")
+        local root = npcModel:FindFirstChild("HumanoidRootPart") or npcModel.PrimaryPart
+        if hum then
+            hum.Health = 0
+            hum:ChangeState(Enum.HumanoidStateType.Dead)
+        end
+        if root and not root.Anchored then
+            root.CFrame = CFrame.new(root.Position.X, Workspace.FallenPartsDestroyHeight - 50, root.Position.Z)
+        end
+    end)
+end
+
 local function SetSelectedNPC(npcModel)
     if SelectionHighlight then
-        SelectionHighlight:Destroy()
+        pcall(function() SelectionHighlight:Destroy() end)
         SelectionHighlight = nil
     end
 
@@ -446,7 +872,7 @@ local function SetSelectedNPC(npcModel)
 end
 
 -- Double-Click Selection Listener
-Mouse.Button1Down:Connect(function()
+table.insert(Connections, Mouse.Button1Down:Connect(function()
     if not DoubleClickEnabled then return end
     local target = Mouse.Target
     if not target then return end
@@ -462,30 +888,27 @@ Mouse.Button1Down:Connect(function()
             LastClickTime = now
         end
     end
-end)
+end))
 
 -- Continuous Simulation Radius & Network Claim Loop
-RunService.Heartbeat:Connect(function()
-    if NetworkClaimLoopEnabled then
-        pcall(function()
-            if sethiddenproperty then
-                sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
-                sethiddenproperty(LocalPlayer, "MaxSimulationRadius", math.huge)
-            end
-        end)
+table.insert(Connections, RunService.Heartbeat:Connect(function()
+    if SelectedNPC and not SelectedNPC.Parent then
+        SetSelectedNPC(nil)
+    end
 
+    if NetworkClaimLoopEnabled then
+        ClaimOwnershipOnModel(SelectedNPC)
         if SelectedNPC and SelectedNPC.Parent then
-            local root = SelectedNPC:FindFirstChild("HumanoidRootPart") or SelectedNPC.PrimaryPart
-            if root then
+            pcall(function()
                 for _, part in ipairs(SelectedNPC:GetDescendants()) do
                     if part:IsA("BasePart") and not part.Anchored then
-                        part.Velocity = Vector3.new(part.Velocity.X, part.Velocity.Y + 0.01, part.Velocity.Z)
+                        part.AssemblyLinearVelocity = Vector3.new(part.AssemblyLinearVelocity.X, part.AssemblyLinearVelocity.Y + 0.01, part.AssemblyLinearVelocity.Z)
                     end
                 end
-            end
+            end)
         end
     end
-end)
+end))
 
 --------------------------------------------------------------------------------
 -- LEFT SIDE SWITCHERS
@@ -505,54 +928,154 @@ end)
 -- 1. Make that NPC jump
 CreateActionButton(RightColumn, "make that npc to jump", nil, function()
     if not SelectedNPC then return end
-    local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
-    local root = SelectedNPC:FindFirstChild("HumanoidRootPart")
-    if hum then
-        hum.Jump = true
-        hum:ChangeState(Enum.HumanoidStateType.Jumping)
-    end
-    if root and not root.Anchored then
-        root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 55, root.AssemblyLinearVelocity.Z)
-    end
+    ClaimOwnershipOnModel(SelectedNPC)
+    pcall(function()
+        local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
+        local root = SelectedNPC:FindFirstChild("HumanoidRootPart") or SelectedNPC.PrimaryPart
+        if hum then
+            hum.Sit = false
+            hum.Jump = true
+            hum:ChangeState(Enum.HumanoidStateType.Jumping)
+        end
+        if root and not root.Anchored then
+            root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, 55, root.AssemblyLinearVelocity.Z)
+        end
+    end)
 end)
 
 -- 2. Make that NPC sit (Classic Roblox sit animation)
 CreateActionButton(RightColumn, "make that npc to sit", nil, function()
     if not SelectedNPC then return end
-    local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.Sit = not hum.Sit
-        local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
-        local sitAnim = Instance.new("Animation")
-        sitAnim.AnimationId = "rbxassetid://2506281703"
-        local track = animator:LoadAnimation(sitAnim)
-        if hum.Sit then
-            track:Play()
-        else
-            for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
-                if t.Animation.AnimationId == "rbxassetid://2506281703" then
-                    t:Stop()
+    ClaimOwnershipOnModel(SelectedNPC)
+    pcall(function()
+        local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.Sit = not hum.Sit
+            local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+            local sitAnim = Instance.new("Animation")
+            sitAnim.AnimationId = "rbxassetid://2506281703"
+            local track = animator:LoadAnimation(sitAnim)
+            if hum.Sit then
+                track:Play()
+            else
+                for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+                    if t.Animation.AnimationId == "rbxassetid://2506281703" then
+                        t:Stop()
+                    end
                 end
             end
         end
-    end
+    end)
 end)
 
 -- 3. KILL THAT NPC
 CreateActionButton(RightColumn, "KILL THAT NPC", Color3.fromRGB(145, 38, 45), function()
     if not SelectedNPC then return end
-    local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
-    local root = SelectedNPC:FindFirstChild("HumanoidRootPart")
-    if hum then
-        hum.Health = 0
-        hum:ChangeState(Enum.HumanoidStateType.Dead)
-    end
-    if root and not root.Anchored then
-        root.CFrame = CFrame.new(root.Position.X, Workspace.FallenPartsDestroyHeight - 50, root.Position.Z)
-    end
+    KillSingleNPC(SelectedNPC)
 end)
 
--- 4. Butcher Simulator ^q^ Wiki Button
+-- 4. KILL ALL NPCS. (Big white circle on you -> fast up to sky -> 3s shake -> BOOM + white flash + sound 140278004623742)
+CreateActionButton(RightColumn, "KILL ALL NPCS.", Color3.fromRGB(175, 42, 52), function()
+    if KillAllInProgress then return end
+    KillAllInProgress = true
+
+    task.spawn(function()
+        local ok, err = pcall(function()
+            local allNpcs = FindAllValidNPCs()
+            local refChar = OriginalCharacter or LocalPlayer.Character
+            local myRoot = refChar and (refChar:FindFirstChild("HumanoidRootPart") or refChar.PrimaryPart)
+            local startPos = myRoot and myRoot.Position or (Camera and Camera.CFrame.Position) or Vector3.new(0, 10, 0)
+            local skyPos = startPos + Vector3.new(0, 135, 0)
+
+            local bigWhiteCircle = Instance.new("Part")
+            bigWhiteCircle.Name = "Igdddjdvddhy_BigWhiteCircle"
+            bigWhiteCircle.Shape = Enum.PartType.Cylinder
+            bigWhiteCircle.Material = Enum.Material.Neon
+            bigWhiteCircle.Color = Color3.fromRGB(255, 255, 255)
+            bigWhiteCircle.Anchored = true
+            bigWhiteCircle.CanCollide = false
+            bigWhiteCircle.CastShadow = false
+            bigWhiteCircle.Size = Vector3.new(1.5, 44, 44)
+            bigWhiteCircle.CFrame = CFrame.new(startPos.X, startPos.Y - 1.5, startPos.Z) * CFrame.Angles(0, 0, math.rad(90))
+            bigWhiteCircle.Parent = Workspace
+
+            local riseTween = TweenService:Create(
+                bigWhiteCircle,
+                TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { CFrame = CFrame.new(skyPos) * CFrame.Angles(0, 0, math.rad(90)) }
+            )
+            riseTween:Play()
+            riseTween.Completed:Wait()
+
+            local elapsed = 0
+            while elapsed < 3 do
+                local dt = RunService.RenderStepped:Wait()
+                elapsed += dt
+
+                if bigWhiteCircle.Parent then
+                    bigWhiteCircle.CFrame = CFrame.new(
+                        skyPos + Vector3.new(
+                            math.random(-35, 35) * 0.12,
+                            math.random(-20, 20) * 0.08,
+                            math.random(-35, 35) * 0.12
+                        )
+                    ) * CFrame.Angles(0, 0, math.rad(90))
+                end
+
+                if Workspace.CurrentCamera then
+                    Workspace.CurrentCamera.CFrame = Workspace.CurrentCamera.CFrame * CFrame.new(
+                        math.random(-8, 8) * 0.06,
+                        math.random(-8, 8) * 0.06,
+                        math.random(-8, 8) * 0.06
+                    )
+                end
+            end
+
+            local boomSound = Instance.new("Sound")
+            boomSound.Name = "Igdddjdvddhy_BoomEffect"
+            boomSound.SoundId = "rbxassetid://140278004623742"
+            boomSound.Volume = 3
+            boomSound.Parent = Workspace
+            pcall(function()
+                boomSound:Play()
+            end)
+
+            WhiteFlashOverlay.Visible = true
+            WhiteFlashOverlay.BackgroundTransparency = 0
+
+            for _, npc in ipairs(allNpcs) do
+                KillSingleNPC(npc)
+            end
+
+            pcall(function()
+                bigWhiteCircle:Destroy()
+            end)
+
+            local flashTween = TweenService:Create(
+                WhiteFlashOverlay,
+                TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+                { BackgroundTransparency = 1 }
+            )
+            flashTween:Play()
+            flashTween.Completed:Wait()
+            WhiteFlashOverlay.Visible = false
+
+            task.delay(3, function()
+                pcall(function()
+                    boomSound:Destroy()
+                end)
+            end)
+        end)
+
+        if not ok then
+            warn("KILL ALL NPCS. error:", err)
+            WhiteFlashOverlay.Visible = false
+        end
+        KillAllInProgress = false
+    end)
+end)
+
+-- 5. Butcher Simulator ^q^ Wiki Button
 CreateActionButton(RightColumn, "butcher simulator ^q^", Color3.fromRGB(85, 45, 95), function()
     TweenService:Create(WikiFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
         Position = UDim2.new(0, 0, 0, 0)
@@ -565,57 +1088,92 @@ CloseWikiBtn.MouseButton1Click:Connect(function()
     }):Play()
 end)
 
--- 5. Make that NPC follow you
+-- 6. Make that NPC follow you
 local FollowBtn
 FollowBtn = CreateActionButton(RightColumn, "make that npc to follow you", nil, function()
     FollowLoopEnabled = not FollowLoopEnabled
+    FollowToken += 1
+    local activeToken = FollowToken
+
     FollowBtn.Text = FollowLoopEnabled and "following you (click to stop)" or "make that npc to follow you"
     FollowBtn.BackgroundColor3 = FollowLoopEnabled and Color3.fromRGB(45, 115, 75) or Color3.fromRGB(35, 42, 56)
 
     if FollowLoopEnabled then
         task.spawn(function()
-            while FollowLoopEnabled and SelectedNPC and SelectedNPC.Parent do
-                local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
-                local myChar = LocalPlayer.Character
-                local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
-                if hum and myRoot then
-                    hum:MoveTo(myRoot.Position - (myRoot.CFrame.LookVector * 4))
-                end
+            while FollowLoopEnabled and FollowToken == activeToken and SelectedNPC and SelectedNPC.Parent do
+                ClaimOwnershipOnModel(SelectedNPC)
+                pcall(function()
+                    local hum = SelectedNPC:FindFirstChildOfClass("Humanoid")
+                    local refChar = OriginalCharacter or LocalPlayer.Character
+                    local myRoot = refChar and (refChar:FindFirstChild("HumanoidRootPart") or refChar.PrimaryPart)
+                    if hum and myRoot then
+                        hum:MoveTo(myRoot.Position - (myRoot.CFrame.LookVector * 4))
+                    end
+                end)
                 task.wait(0.15)
+            end
+
+            if FollowToken == activeToken then
+                FollowLoopEnabled = false
+                FollowBtn.Text = "make that npc to follow you"
+                FollowBtn.BackgroundColor3 = Color3.fromRGB(35, 42, 56)
             end
         end)
     end
 end)
 
--- 6. Control that NPC (Swap character control; freeze original body)
+-- 7. Control that NPC (Swap character control; freeze original body)
 local ControlBtn
 ControlBtn = CreateActionButton(RightColumn, "control that npc", Color3.fromRGB(45, 85, 145), function()
     if not ControllingNPC then
-        if not SelectedNPC then return end
+        if not SelectedNPC or not SelectedNPC.Parent then return end
         local npcHum = SelectedNPC:FindFirstChildOfClass("Humanoid")
         local myChar = LocalPlayer.Character
         local myHum = myChar and myChar:FindFirstChildOfClass("Humanoid")
-        local myRoot = myChar and myChar:FindFirstChild("HumanoidRootPart")
+        local myRoot = myChar and (myChar:FindFirstChild("HumanoidRootPart") or myChar.PrimaryPart)
 
         if npcHum and myChar and myHum and myRoot then
+            StopControlMode(nil)
+            ClaimOwnershipOnModel(SelectedNPC)
+
             ControllingNPC = true
             OriginalCharacter = myChar
 
-            myRoot.Anchored = true
-            myHum.WalkSpeed = 0
-            myHum.JumpPower = 0
-
-            LocalPlayer.Character = SelectedNPC
-            Camera.CameraSubject = npcHum
+            pcall(function()
+                myRoot.Anchored = true
+                myHum.WalkSpeed = 0
+                myHum.JumpPower = 0
+                LocalPlayer.Character = SelectedNPC
+                if Workspace.CurrentCamera then
+                    Workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+                    Workspace.CurrentCamera.CameraSubject = npcHum
+                end
+            end)
 
             Connections.ControlLoop = RunService.RenderStepped:Connect(function()
-                if not ControllingNPC or not SelectedNPC or not SelectedNPC.Parent then return end
-                npcHum:Move(myHum.MoveDirection, false)
+                if not ControllingNPC then return end
+                if not SelectedNPC or not SelectedNPC.Parent then
+                    StopControlMode(ControlBtn)
+                    return
+                end
+                local activeHum = SelectedNPC:FindFirstChildOfClass("Humanoid")
+                local activeRoot = SelectedNPC:FindFirstChild("HumanoidRootPart") or SelectedNPC.PrimaryPart
+                if not activeHum or activeHum.Health <= 0 or not activeRoot then
+                    StopControlMode(ControlBtn)
+                    return
+                end
+                ClaimOwnershipOnModel(SelectedNPC)
+                pcall(function()
+                    activeHum:Move(myHum.MoveDirection, false)
+                end)
             end)
 
             Connections.JumpInput = UserInputService.JumpRequest:Connect(function()
-                if ControllingNPC and npcHum then
-                    npcHum.Jump = true
+                if ControllingNPC and SelectedNPC and SelectedNPC.Parent then
+                    local activeHum = SelectedNPC:FindFirstChildOfClass("Humanoid")
+                    if activeHum then
+                        activeHum.Jump = true
+                    end
                 end
             end)
 
@@ -623,23 +1181,21 @@ ControlBtn = CreateActionButton(RightColumn, "control that npc", Color3.fromRGB(
             ControlBtn.BackgroundColor3 = Color3.fromRGB(165, 95, 35)
         end
     else
-        ControllingNPC = false
-        if Connections.ControlLoop then Connections.ControlLoop:Disconnect() end
-        if Connections.JumpInput then Connections.JumpInput:Disconnect() end
-
-        if OriginalCharacter and OriginalCharacter.Parent then
-            local origHum = OriginalCharacter:FindFirstChildOfClass("Humanoid")
-            local origRoot = OriginalCharacter:FindFirstChild("HumanoidRootPart")
-            if origRoot then origRoot.Anchored = false end
-            if origHum then
-                origHum.WalkSpeed = 16
-                origHum.JumpPower = 50
-                Camera.CameraSubject = origHum
-            end
-            LocalPlayer.Character = OriginalCharacter
-        end
-
-        ControlBtn.Text = "control that npc"
-        ControlBtn.BackgroundColor3 = Color3.fromRGB(45, 85, 145)
+        StopControlMode(ControlBtn)
     end
 end)
+
+-- Cleanup on GUI Destroy
+table.insert(Connections, ScreenGui.Destroying:Connect(function()
+    FollowLoopEnabled = false
+    FollowToken += 1
+    NetworkClaimLoopEnabled = false
+    StopControlMode(nil)
+    if SelectionHighlight then
+        pcall(function() SelectionHighlight:Destroy() end)
+        SelectionHighlight = nil
+    end
+    for _, conn in pairs(Connections) do
+        SafeDisconnect(conn)
+    end
+end))
