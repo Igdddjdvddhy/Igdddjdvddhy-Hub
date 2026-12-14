@@ -55,7 +55,11 @@ if [ -f "$HUB_DIR/VERSION" ]; then
     echo "[OK] Installed files are already v$INSTALLER_VERSION."
   fi
 else
-  echo "[*] No previous installation found; installing v$INSTALLER_VERSION."
+  if [ -d "$HUB_DIR" ]; then
+    echo "[WARNING] Existing installation has no version metadata; updating it to v$INSTALLER_VERSION."
+  else
+    echo "[*] No previous installation found; installing v$INSTALLER_VERSION."
+  fi
 fi
 echo "[*] Installing Igdddjdvddhy Hub..."
 
@@ -382,7 +386,10 @@ chmod +x "$BIN_DIR/Igdddjdvddhy"
 
 # 5. Add lowercase alias to ~/.profile
 touch "$HOME/.profile"
+grep -qxF 'export PATH="$HOME/Documents/bin:$PATH"' "$HOME/.profile" || echo 'export PATH="$HOME/Documents/bin:$PATH"' >> "$HOME/.profile"
 grep -qxF 'alias igdddjdvddhy="Igdddjdvddhy"' "$HOME/.profile" || echo 'alias igdddjdvddhy="Igdddjdvddhy"' >> "$HOME/.profile"
+PATH="$BIN_DIR:$PATH"
+export PATH
 
 echo ""
 echo "=========================================="
