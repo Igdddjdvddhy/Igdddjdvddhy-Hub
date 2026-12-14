@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-INSTALLER_VERSION=2.1.0
+INSTALLER_VERSION=2.2.0
 RAW_URL="https://raw.githubusercontent.com/Igdddjdvddhy/Igdddjdvddhy-Hub/main"
 VERSION_URL="$RAW_URL/VERSION"
 INSTALLER_URL="$RAW_URL/install.sh"
@@ -384,6 +384,12 @@ EOF
 
 chmod +x "$BIN_DIR/Igdddjdvddhy"
 
+cat << 'EOF' > "$BIN_DIR/igdddjdvddhy"
+#!/bin/sh
+exec "$HOME/Documents/bin/Igdddjdvddhy" "$@"
+EOF
+chmod +x "$BIN_DIR/igdddjdvddhy"
+
 # 5. Add lowercase alias to ~/.profile
 touch "$HOME/.profile"
 grep -qxF 'export PATH="$HOME/Documents/bin:$PATH"' "$HOME/.profile" || echo 'export PATH="$HOME/Documents/bin:$PATH"' >> "$HOME/.profile"
@@ -400,3 +406,5 @@ echo "[DONE] Igdddjdvddhy Hub v$INSTALLER_VERSION installed or updated."
 
 # 6. Auto-launch the Sideloading HTML Portal right away
 "$BIN_DIR/Igdddjdvddhy"
+echo '[NEXT] In this a-Shell session, run: . "$HOME/.profile"'
+echo '[NEXT] Then type: igdddjdvddhy'
