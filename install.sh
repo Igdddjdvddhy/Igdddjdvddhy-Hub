@@ -1,11 +1,63 @@
 #!/bin/sh
 set -e
 
-clear
+INSTALLER_VERSION=2.1.0
+RAW_URL="https://raw.githubusercontent.com/Igdddjdvddhy/Igdddjdvddhy-Hub/main"
+VERSION_URL="$RAW_URL/VERSION"
+INSTALLER_URL="$RAW_URL/install.sh"
+HUB_DIR="$HOME/Documents/IgdddjdvddhyHub"
+BIN_DIR="$HOME/Documents/bin"
+
+clear 2>/dev/null || true
 echo "=========================================="
-echo "   ⚡ Igdddjdvddhy Hub - Installer v2.0"
+echo "   ⚡ Igdddjdvddhy Hub - Installer v$INSTALLER_VERSION"
 echo "=========================================="
 echo ""
+
+echo "[*] Checking for installer updates..."
+if command -v curl >/dev/null 2>&1; then
+  if LATEST_VERSION=$(curl -fsSL "$VERSION_URL") && [ -n "$LATEST_VERSION" ]; then
+    if [ "$LATEST_VERSION" != "$INSTALLER_VERSION" ]; then
+      echo "[WARNING] This installer (v$INSTALLER_VERSION) is outdated; v$LATEST_VERSION is available."
+      echo "[*] Downloading the latest installer before continuing..."
+      TEMP_INSTALLER="${TMPDIR:-/tmp}/igdddjdvddhy-install-$$.sh"
+      umask 077
+      if curl -fsSL "$INSTALLER_URL" -o "$TEMP_INSTALLER"; then
+        DOWNLOADED_VERSION=$(sed -n 's/^INSTALLER_VERSION=//p' "$TEMP_INSTALLER" | head -n 1)
+        if [ "$DOWNLOADED_VERSION" = "$LATEST_VERSION" ]; then
+          if sh "$TEMP_INSTALLER"; then
+            rm -f "$TEMP_INSTALLER"
+            exit 0
+          else
+            INSTALL_STATUS=$?
+            rm -f "$TEMP_INSTALLER"
+            exit "$INSTALL_STATUS"
+          fi
+        fi
+      fi
+      rm -f "$TEMP_INSTALLER"
+      echo "[WARNING] Could not download a matching update; continuing with v$INSTALLER_VERSION."
+    else
+      echo "[OK] Installer v$INSTALLER_VERSION is up to date."
+    fi
+  else
+    echo "[WARNING] Could not check for updates; continuing with v$INSTALLER_VERSION."
+  fi
+else
+  echo "[WARNING] curl is unavailable, so updates cannot be checked."
+fi
+
+if [ -f "$HUB_DIR/VERSION" ]; then
+  INSTALLED_VERSION=$(cat "$HUB_DIR/VERSION")
+  if [ "$INSTALLED_VERSION" != "$INSTALLER_VERSION" ]; then
+    echo "[WARNING] Installed files are v$INSTALLED_VERSION, not v$INSTALLER_VERSION; updating them now."
+  else
+    echo "[OK] Installed files are already v$INSTALLER_VERSION."
+  fi
+else
+  echo "[*] No previous installation found; installing v$INSTALLER_VERSION."
+fi
+echo "[*] Installing Igdddjdvddhy Hub..."
 
 # 1. System & Tool Checks
 echo "[*] Checking environment..."
@@ -22,9 +74,8 @@ else
 fi
 
 # 2. Create Hub Workspace & Info File
-HUB_DIR="$HOME/Documents/IgdddjdvddhyHub"
-BIN_DIR="$HOME/Documents/bin"
 mkdir -p "$HUB_DIR" "$BIN_DIR"
+printf '%s\n' "$INSTALLER_VERSION" > "$HUB_DIR/VERSION"
 
 cat << 'EOF' > "$HUB_DIR/igdddjdvddhy_info.txt"
 Hub: Igdddjdvddhy Hub
@@ -310,12 +361,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
 socketserver.TCPServer.allow_reuse_address = True
 with socketserver.TCPServer(("127.0.0.1", 8080), Handler) as httpd:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    subprocess.run(["open", "http://127.0.0.1:8080"], check=False)
-    print("[✓] Opened in Safari! Keep a-Shell mini open while using it.")
+    try:
+        result = subprocess.run(["open", "http://127.0.0.1:8080"], check=False)
+        if result.returncode == 0:
+            print("[✓] Opened in Safari! Keep a-Shell mini open while using it.")
+        else:
+            print("[!] Open http://127.0.0.1:8080 in Safari to view the portal.")
+    except OSError:
+        print("[!] Open http://127.0.0.1:8080 in Safari to view the portal.")
     time.sleep(20)
 PY
-else
+elif command -v open >/dev/null 2>&1; then
   open "$HUB_HTML"
+else
+  echo "[!] Portal installed at $HUB_DIR/sideload.html; open that file in Safari to view it."
 fi
 EOF
 
@@ -330,6 +389,7 @@ echo "=========================================="
 echo "DONE, say Igdddjdvddhy to run it, without a link!"
 echo "=========================================="
 echo ""
+echo "[DONE] Igdddjdvddhy Hub v$INSTALLER_VERSION installed or updated."
 
 # 6. Auto-launch the Sideloading HTML Portal right away
 "$BIN_DIR/Igdddjdvddhy"
