@@ -47,7 +47,7 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     overlay.userInteractionEnabled = NO;
     overlay.alpha = 0.0;
 
-    UIView *card = [[UIView alloc] initWithFrame:CGRectZero];
+    UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [UIColor colorWithRed:0.10 green:0.11 blue:0.15 alpha:1.0];
     card.layer.cornerRadius = 18.0;
@@ -58,7 +58,7 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     card.layer.shadowRadius = 18.0;
     card.layer.shadowOffset = CGSizeMake(0, 8);
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     title.text = @"BOI hi owner";
     title.textColor = UIColor.whiteColor;
@@ -67,7 +67,7 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     title.adjustsFontSizeToFitWidth = YES;
     title.minimumScaleFactor = 0.8;
 
-    UILabel *subtitle = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *subtitle = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
     subtitle.translatesAutoresizingMaskIntoConstraints = NO;
     subtitle.text = @"keyless, enjoy";
     subtitle.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
