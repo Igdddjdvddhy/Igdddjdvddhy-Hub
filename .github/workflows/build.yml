@@ -12,13 +12,19 @@ jobs:
 
       - name: Build, sign, and verify
         run: |
+          set -euo pipefail
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          test -d "$SDK"
           clang -dynamiclib -fobjc-arc -arch arm64 -miphoneos-version-min=14.0 -isysroot "$SDK" -framework UIKit -framework Foundation boi_popup.m -o boi_popup.dylib
           codesign -f -s - boi_popup.dylib
+          codesign --verify --strict --verbose=2 boi_popup.dylib
           file boi_popup.dylib
+          lipo -verify_arch arm64 boi_popup.dylib
+          otool -hv boi_popup.dylib | grep -q 'MH_DYLIB'
 
       - name: Upload dynamic library
         uses: actions/upload-artifact@v4
         with:
           name: boi_popup
           path: boi_popup.dylib
+          if-no-files-found: error

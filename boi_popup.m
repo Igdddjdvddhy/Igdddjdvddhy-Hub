@@ -4,19 +4,28 @@
 static const void *kBoiPopupActiveKey  = &kBoiPopupActiveKey;
 static const void *kBoiPopupPendingKey = &kBoiPopupPendingKey;
 
+static id gSceneActivationObserver;
+static id gApplicationActivationObserver;
+
 static UIWindow *BOIKeyWindow(void) {
-    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
-        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-        UIWindowScene *windowScene = (UIWindowScene *)scene;
-        if (windowScene.activationState != UISceneActivationStateForegroundActive &&
-            windowScene.activationState != UISceneActivationStateForegroundInactive) {
-            continue;
-        }
-        for (UIWindow *window in windowScene.windows) {
-            if (window.isKeyWindow) return window;
-        }
-        if (windowScene.windows.firstObject) {
-            return windowScene.windows.firstObject;
+    NSSet<UIScene *> *scenes = UIApplication.sharedApplication.connectedScenes;
+    for (NSInteger pass = 0; pass < 2; pass++) {
+        UISceneActivationState preferredState = pass == 0
+            ? UISceneActivationStateForegroundActive
+            : UISceneActivationStateForegroundInactive;
+        for (UIScene *scene in scenes) {
+            if (![scene isKindOfClass:[UIWindowScene class]] ||
+                scene.activationState != preferredState) {
+                continue;
+            }
+
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            for (UIWindow *window in windowScene.windows) {
+                if (window.isKeyWindow && !window.hidden) return window;
+            }
+            for (UIWindow *window in windowScene.windows) {
+                if (!window.hidden && window.alpha > 0.0) return window;
+            }
         }
     }
     return nil;
@@ -51,6 +60,7 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [UIColor colorWithRed:0.10 green:0.11 blue:0.15 alpha:1.0];
     card.layer.cornerRadius = 18.0;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.13].CGColor;
     card.layer.shadowColor = UIColor.blackColor.CGColor;
@@ -58,11 +68,29 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     card.layer.shadowRadius = 18.0;
     card.layer.shadowOffset = CGSizeMake(0, 8);
 
+    UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
+    badge.translatesAutoresizingMaskIntoConstraints = NO;
+    badge.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
+    badge.layer.cornerRadius = 23.0;
+    badge.layer.cornerCurve = kCACornerCurveContinuous;
+    badge.layer.borderWidth = 1.0;
+    badge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
+
+    UIImageView *symbol = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"sparkles"]];
+    symbol.translatesAutoresizingMaskIntoConstraints = NO;
+    symbol.tintColor = [UIColor colorWithWhite:1.0 alpha:0.88];
+    symbol.contentMode = UIViewContentModeScaleAspectFit;
+    symbol.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:19
+                                                                                         weight:UIImageSymbolWeightMedium];
+    [badge addSubview:symbol];
+
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 0, 0)];
     title.translatesAutoresizingMaskIntoConstraints = NO;
     title.text = @"BOI hi owner";
     title.textColor = UIColor.whiteColor;
-    title.font = [UIFont systemFontOfSize:23 weight:UIFontWeightBold];
+    title.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleTitle2]
+        scaledFontForFont:[UIFont systemFontOfSize:23 weight:UIFontWeightBold]];
+    title.adjustsFontForContentSizeCategory = YES;
     title.textAlignment = NSTextAlignmentCenter;
     title.adjustsFontSizeToFitWidth = YES;
     title.minimumScaleFactor = 0.8;
@@ -71,37 +99,50 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     subtitle.translatesAutoresizingMaskIntoConstraints = NO;
     subtitle.text = @"keyless, enjoy";
     subtitle.textColor = [UIColor colorWithWhite:1.0 alpha:0.72];
-    subtitle.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    subtitle.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleSubheadline]
+        scaledFontForFont:[UIFont systemFontOfSize:15 weight:UIFontWeightMedium]];
+    subtitle.adjustsFontForContentSizeCategory = YES;
     subtitle.textAlignment = NSTextAlignmentCenter;
+    subtitle.numberOfLines = 0;
 
-    [card addSubview:title];
-    [card addSubview:subtitle];
+    UIStackView *content = [[UIStackView alloc] initWithArrangedSubviews:@[badge, title, subtitle]];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    content.axis = UILayoutConstraintAxisVertical;
+    content.alignment = UIStackViewAlignmentCenter;
+    content.spacing = 9.0;
+
+    [card addSubview:content];
     [overlay addSubview:card];
     [window addSubview:overlay];
 
-    NSLayoutConstraint *preferredWidth = [card.widthAnchor constraintEqualToConstant:300.0];
+    NSLayoutConstraint *preferredWidth = [card.widthAnchor constraintEqualToConstant:320.0];
     preferredWidth.priority = UILayoutPriorityDefaultHigh;
 
     [NSLayoutConstraint activateConstraints:@[
         [card.centerXAnchor constraintEqualToAnchor:overlay.centerXAnchor],
         [card.centerYAnchor constraintEqualToAnchor:overlay.centerYAnchor],
-        [card.widthAnchor constraintLessThanOrEqualToAnchor:overlay.widthAnchor constant:-48.0],
+        [card.widthAnchor constraintLessThanOrEqualToAnchor:overlay.widthAnchor constant:-32.0],
         preferredWidth,
-        [card.heightAnchor constraintEqualToConstant:126.0],
-
-        [title.topAnchor constraintEqualToAnchor:card.topAnchor constant:29.0],
-        [title.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:16.0],
-        [title.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-16.0],
-
-        [subtitle.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:9.0],
-        [subtitle.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:12.0],
-        [subtitle.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-12.0]
+        [badge.widthAnchor constraintEqualToConstant:46.0],
+        [badge.heightAnchor constraintEqualToConstant:46.0],
+        [symbol.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+        [symbol.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
+        [symbol.widthAnchor constraintEqualToConstant:22.0],
+        [symbol.heightAnchor constraintEqualToConstant:22.0],
+        [title.widthAnchor constraintEqualToAnchor:content.widthAnchor],
+        [subtitle.widthAnchor constraintEqualToAnchor:content.widthAnchor],
+        [content.topAnchor constraintEqualToAnchor:card.topAnchor constant:24.0],
+        [content.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:24.0],
+        [content.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-24.0],
+        [content.bottomAnchor constraintEqualToAnchor:card.bottomAnchor constant:-24.0]
     ]];
 
     objc_setAssociatedObject(window, kBoiPopupActiveKey, overlay, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(window, kBoiPopupPendingKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    [UIView animateWithDuration:0.25 animations:^{
+    NSTimeInterval fadeInDuration = UIAccessibilityIsReduceMotionEnabled() ? 0.01 : 0.25;
+    NSTimeInterval fadeOutDuration = UIAccessibilityIsReduceMotionEnabled() ? 0.01 : 0.35;
+    [UIView animateWithDuration:fadeInDuration animations:^{
         overlay.alpha = 1.0;
     } completion:^(BOOL finished) {
         __weak UIWindow *weakWindow = window;
@@ -112,7 +153,7 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
             UIWindow *strongWindow = weakWindow;
             if (!strongOverlay) return;
 
-            [UIView animateWithDuration:0.35 animations:^{
+            [UIView animateWithDuration:fadeOutDuration animations:^{
                 strongOverlay.alpha = 0.0;
             } completion:^(BOOL done) {
                 [strongOverlay removeFromSuperview];
@@ -126,9 +167,28 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     }];
 }
 
+static void BOIInstallLifecycleObservers(void) {
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    gSceneActivationObserver =
+        [center addObserverForName:UISceneDidActivateNotification
+                            object:nil
+                             queue:NSOperationQueue.mainQueue
+                        usingBlock:^(__unused NSNotification *notification) {
+        BOIShowPopupIfReady(20);
+    }];
+    gApplicationActivationObserver =
+        [center addObserverForName:UIApplicationDidBecomeActiveNotification
+                            object:nil
+                             queue:NSOperationQueue.mainQueue
+                        usingBlock:^(__unused NSNotification *notification) {
+        BOIShowPopupIfReady(20);
+    }];
+}
+
 __attribute__((constructor))
 static void BOIDylibDidLoad(void) {
+    BOIInstallLifecycleObservers();
     dispatch_async(dispatch_get_main_queue(), ^{
-        BOIShowPopupIfReady(8);
+        BOIShowPopupIfReady(20);
     });
 }
