@@ -20,7 +20,8 @@ jobs:
           codesign --verify --strict --verbose=2 boi_popup.dylib
           file boi_popup.dylib
           lipo boi_popup.dylib -verify_arch arm64
-          otool -hv boi_popup.dylib | grep -q 'MH_DYLIB'
+          DYLIB_HEADER="$(otool -hv boi_popup.dylib)"
+          [[ "$DYLIB_HEADER" == *DYLIB* ]]
 
       - name: Upload dynamic library
         uses: actions/upload-artifact@v4
