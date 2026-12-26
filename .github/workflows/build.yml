@@ -19,7 +19,7 @@ jobs:
           codesign -f -s - boi_popup.dylib
           codesign --verify --strict --verbose=2 boi_popup.dylib
           file boi_popup.dylib
-          lipo -verify_arch arm64 boi_popup.dylib
+          lipo boi_popup.dylib -verify_arch arm64
           otool -hv boi_popup.dylib | grep -q 'MH_DYLIB'
 
       - name: Upload dynamic library
