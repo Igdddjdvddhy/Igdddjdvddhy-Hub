@@ -60,7 +60,6 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [UIColor colorWithRed:0.10 green:0.11 blue:0.15 alpha:1.0];
     card.layer.cornerRadius = 18.0;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
     card.layer.borderWidth = 1.0;
     card.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.13].CGColor;
     card.layer.shadowColor = UIColor.blackColor.CGColor;
@@ -72,7 +71,6 @@ static void BOIShowPopupIfReady(NSInteger retriesLeft) {
     badge.translatesAutoresizingMaskIntoConstraints = NO;
     badge.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.08];
     badge.layer.cornerRadius = 23.0;
-    badge.layer.cornerCurve = kCACornerCurveContinuous;
     badge.layer.borderWidth = 1.0;
     badge.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.12].CGColor;
 
